@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="태양 중심의 공전 운동과 지구에서 보이는 행성의 순행·역행을 함께 보여 주는 시뮬레이터">
+<title>ORBITAL 행성의 순행과 역행</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --ink: #12263a;        /* 배경: 옛 성도의 남색 */
+    --ink-raised: #1b3550;
+    --line: #3d5b78;
+    --chalk: #f1e9d6;      /* 천구, 본문 */
+    --chalk-dim: #a9b6c1;
+    --sun: #ffc845;
+    --earth: #74baff;
+    --prograde: #35d07f;
+    --retrograde: #ff5647;
+    --font: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", system-ui, sans-serif;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--ink); color: var(--chalk);
+    font: 400 16px/1.45 var(--font);
+    -webkit-text-size-adjust: 100%;
+  }
+  .app {
+    min-height: 100vh; min-height: 100dvh;
+    display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+
+  .top {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 4px 20px; padding: 14px 24px 6px;
+  }
+  h1 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: .04em; }
+  .legend { display: flex; gap: 18px; margin: 0; padding: 0; list-style: none; font-size: 15px; color: var(--chalk-dim); }
+  .legend li { display: flex; align-items: center; gap: 8px; }
+  .legend li::before { content: ""; width: 22px; height: 5px; border-radius: 3px; background: var(--c); }
+  .legend li.now { color: var(--chalk); font-weight: 700; }
+  .legend .pro { --c: var(--prograde); }
+  .legend .retro { --c: var(--retrograde); }
+
+  .stage { position: relative; min-height: min(100vw, 240px); }
+  .stage svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+  .sphere { fill: none; stroke: var(--chalk); }
+  .orbit { fill: none; stroke: var(--line); }
+  .sight { fill: none; stroke: var(--chalk); stroke-opacity: .8; }
+  .sun { fill: var(--sun); }
+  .earth { fill: var(--earth); }
+  .apparent { fill: var(--ink); }
+  .trail path { fill: none; }
+  .label {
+    fill: var(--chalk); font-family: var(--font); font-weight: 600;
+    text-anchor: middle; dominant-baseline: central;
+    paint-order: stroke; stroke: var(--ink); stroke-linejoin: round;
+    pointer-events: none; user-select: none; -webkit-user-select: none;
+  }
+
+  .controls {
+    display: grid; align-items: center; gap: 12px 28px;
+    grid-template-columns: auto auto minmax(480px, 1fr) auto;
+    width: 100%; max-width: 1300px; margin: 0 auto; padding: 10px 24px 20px;
+  }
+  .date { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 9.6em; }
+  .buttons { display: flex; gap: 8px; }
+  button, select {
+    font: inherit; color: var(--chalk); background: var(--ink-raised);
+    border: 1px solid var(--line); border-radius: 6px; min-height: 44px; padding: 0 16px; cursor: pointer;
+    white-space: nowrap; touch-action: manipulation;
+  }
+  button:hover, select:hover { border-color: var(--chalk-dim); }
+  #play { min-width: 6.4em; font-weight: 700; color: var(--ink); background: var(--chalk); border-color: var(--chalk); }
+  .field { display: flex; align-items: center; gap: 10px; }
+  .field > label { color: var(--chalk-dim); white-space: nowrap; }
+  .field > span { color: var(--chalk-dim); white-space: nowrap; }
+  .rates { flex: 1; display: flex; max-width: 460px; border: 1px solid var(--line); border-radius: 6px; background: var(--ink-raised); }
+  .rates button {
+    flex: 1 1 0; min-width: 46px; min-height: 42px; padding: 0 4px; border: 0; background: none;
+    font-size: 15px; font-variant-numeric: tabular-nums;
+  }
+  .rates button:hover:enabled { background: var(--line); }
+  .rates button:active:enabled { background: var(--chalk); color: var(--ink); }
+  .rates button:disabled { opacity: .35; cursor: not-allowed; }
+  .rates .base { border-inline: 1px solid var(--line); border-radius: 0; }
+  .speed output { min-width: 5em; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .options { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 28px; }
+  /* 체크 여부와 관계없이 글자에 취소선을 넣지 않는다 */
+  .options label, .options label *, .options input:checked + span, .options input:not(:checked) + span {
+    text-decoration: none !important;
+  }
+  .options label { display: inline-flex; align-items: center; gap: 9px; min-height: 40px; cursor: pointer; }
+  .options input { width: 19px; height: 19px; margin: 0; accent-color: var(--chalk); }
+  :focus-visible { outline: 3px solid var(--earth); outline-offset: 2px; }
+
+  @media (min-width: 1660px) {
+    .controls { grid-template-columns: auto auto minmax(480px, 1fr) auto auto; max-width: 1660px; }
+    .options { grid-column: auto; gap: 0 20px; }
+  }
+  @media (max-width: 1290px) {
+    .controls { grid-template-columns: auto minmax(0, 1fr); }
+    .planet { grid-row: 1; grid-column: 2; justify-self: end; }
+  }
+  @media (max-width: 900px) {
+    .speed { grid-column: 1 / -1; }
+    .rates { max-width: none; }
+  }
+  @media (max-width: 600px) {
+    .app { grid-template-rows: auto auto auto; align-content: start; }
+    .stage { min-height: 0; aspect-ratio: 1; width: 100%; max-height: none; }
+    .top { padding: 12px 16px 4px; }
+    .legend { gap: 14px; }
+    .controls { grid-template-columns: minmax(0, 1fr) auto; gap: 10px 12px; padding: 6px 16px 18px; }
+    .date { font-size: 20px; min-width: 0; }
+    .planet > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .buttons { grid-column: 1 / -1; grid-row: 2; justify-self: stretch; }
+    .buttons button { flex: 1; padding: 0 8px; }
+    .speed { flex-wrap: wrap; justify-content: space-between; gap: 6px 10px; }
+    .rates { order: 1; flex: 1 0 100%; }
+    .speed output { text-align: right; }
+    .rates button { min-width: 0; min-height: 44px; }
+    .options { justify-content: space-between; gap: 0 12px; }
+  }
+</style>
+</head>
+<body>
+<main class="app">
+  <header class="top">
+    <h1>ORBITAL</h1>
+    <ul class="legend" aria-label="겉보기 운동 색상">
+      <li class="pro" id="legend-pro">순행</li>
+      <li class="retro" id="legend-retro">역행</li>
+    </ul>
+  </header>
+
+  <div class="stage">
+    <svg id="scene" viewBox="-500 -500 1000 1000" preserveAspectRatio="xMidYMid meet" role="img" aria-labelledby="scene-title">
+      <title id="scene-title">태양을 중심으로 공전하는 지구와 선택한 행성, 그리고 천구에 비친 행성의 겉보기 위치</title>
+      <circle class="sphere" id="sphere" cx="0" cy="0"/>
+      <g id="orbits">
+        <circle class="orbit" id="orbit-earth" cx="0" cy="0"/>
+        <circle class="orbit" id="orbit-planet" cx="0" cy="0"/>
+      </g>
+      <g class="trail" id="trail"></g>
+      <path class="sight" id="sight"/>
+      <circle class="sun" id="sun" cx="0" cy="0"/>
+      <circle class="earth" id="earth"/>
+      <circle id="planet"/>
+      <circle class="apparent" id="apparent"/>
+      <text class="label" id="label-earth">지구</text>
+      <text class="label" id="label-planet"></text>
+      <text class="label" id="label-apparent">겉보기 위치</text>
+    </svg>
+  </div>
+
+  <section class="controls" aria-label="시뮬레이션 조작">
+    <div class="date" id="date"></div>
+    <div class="buttons">
+      <button type="button" id="play">재생</button>
+      <button type="button" id="step">하루 진행</button>
+      <button type="button" id="reset">초기화</button>
+    </div>
+    <div class="field speed">
+      <span id="speed-label">속도</span>
+      <div class="rates" id="rates" role="group" aria-labelledby="speed-label"></div>
+      <output id="rate-value" aria-live="polite"></output>
+    </div>
+    <div class="field planet">
+      <label for="planet-select">행성</label>
+      <select id="planet-select"></select>
+    </div>
+    <div class="options">
+      <label><input type="checkbox" id="show-trail" checked><span>천구 궤적 표시</span></label>
+      <label><input type="checkbox" id="show-orbits" checked><span>행성 공전 궤도 표시</span></label>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+'use strict';
+
+/* =====================================================================
+ * 1. 천체 자료
+ *    period      공전주기(일)
+ *    longitude0  J2000.0 평균 황경(도)
+ *    trailDays   천구 궤적을 유지하는 기간(일)
+ * ===================================================================== */
+const EARTH = { name: '지구', period: 365.256, longitude0: 100.464 };
+const PLANETS = {
+  mercury: { name: '수성',   period: 87.969,  longitude0: 252.251, trailDays: 100, color: '#c9c2b8', size: 5 },
+  venus:   { name: '금성',   period: 224.701, longitude0: 181.980, trailDays: 260, color: '#f3dc9a', size: 6.5 },
+  mars:    { name: '화성',   period: 686.980, longitude0: 355.453, trailDays: 300, color: '#e88a5a', size: 6 },
+  jupiter: { name: '목성',   period: 4332.59, longitude0: 34.404,  trailDays: 420, color: '#e0b88c', size: 11 },
+  saturn:  { name: '토성',   period: 10759.2, longitude0: 49.944,  trailDays: 420, color: '#e9d08f', size: 10 },
+  uranus:  { name: '천왕성', period: 30687,   longitude0: 313.232, trailDays: 450, color: '#9fe0e2', size: 8.5 },
+  neptune: { name: '해왕성', period: 60190,   longitude0: 304.880, trailDays: 450, color: '#7f9dff', size: 8.5 },
+};
+
+const TAU = Math.PI * 2;
+const DAY_MS = 86400000;
+const J2000_MS = Date.UTC(2000, 0, 1, 12);
+
+/* 천구 반지름. 지구 궤도 반지름 = 1. 어떤 상황에서도 바뀌지 않는 상수이며
+   모형에서 가장 큰 해왕성 궤도(약 5.48)보다 크다. */
+const SPHERE_RADIUS = 9;
+
+/* =====================================================================
+ * 2. 궤도 계산 (좌표계: 태양 원점, 황도 북쪽에서 본 모습, y는 위쪽, 반시계 = 공전 방향)
+ * ===================================================================== */
+
+/* 모형의 거리 척도.
+   실제 비율이면 해왕성(30)이 들어가는 화면에서 지구 궤도가 점이 되므로,
+   수성~화성은 실제 비율 그대로, 목성~해왕성은 제곱근으로 줄인다.
+
+   역행의 시작과 끝(유)은 cosΔ = (1 + w r²) / (r (1 + w)), w = a^(-3/2) 에서 일어난다.
+   이 식은 r = a 와 r = √a 에서 같은 값이므로, 제곱근으로 줄여도
+   역행이 시작되고 끝나는 날짜는 실제 비율일 때와 같다. 다른 지수로는 성립하지 않는다. */
+const COMPRESS_BEYOND = 2;
+const modelDistance = au => (au <= COMPRESS_BEYOND ? au : Math.sqrt(au));
+
+/* 케플러 제3법칙 */
+const semiMajorAxis = body => Math.pow(body.period / EARTH.period, 2 / 3);
+const orbitRadius = body => modelDistance(semiMajorAxis(body));
+
+/* 태양 중심 위치. 타원 궤도로 바꾸려면 이 함수만 교체하면 된다.
+   time은 J2000.0부터의 일수(실수). */
+function heliocentricPosition(body, time) {
+  const turns = (time / body.period) % 1;
+  const angle = body.longitude0 * Math.PI / 180 + turns * TAU;
+  const r = orbitRadius(body);
+  return { x: r * Math.cos(angle), y: r * Math.sin(angle) };
+}
+
+function calculateEarthPosition(time) {
+  return heliocentricPosition(EARTH, time);
+}
+
+function calculatePlanetPosition(planet, time) {
+  return heliocentricPosition(PLANETS[planet], time);
+}
+
+/* =====================================================================
+ * 3. 시선과 천구
+ * ===================================================================== */
+
+/* L(s) = origin + s · direction.  s=0 지구, s=1 행성 */
+function calculateSightLine(earth, planet) {
+  return { origin: earth, direction: { x: planet.x - earth.x, y: planet.y - earth.y } };
+}
+
+/* |E + sD|² = R² 의 양수 해 */
+function calculateCelestialSphereIntersection(earth, direction, radius) {
+  const a = direction.x ** 2 + direction.y ** 2;
+  const b = earth.x * direction.x + earth.y * direction.y;
+  const c = earth.x ** 2 + earth.y ** 2 - radius ** 2;
+  const s = (-b + Math.sqrt(b * b - a * c)) / a;
+  return { x: earth.x + s * direction.x, y: earth.y + s * direction.y, s };
+}
+
+/* 겉보기 위치. 현재 마커와 궤적의 모든 점이 이 함수 하나만 쓴다. */
+function calculateApparentPosition(planet, time) {
+  const earth = calculateEarthPosition(time);
+  const body = calculatePlanetPosition(planet, time);
+  const { direction } = calculateSightLine(earth, body);
+  const hit = calculateCelestialSphereIntersection(earth, direction, SPHERE_RADIUS);
+  return {
+    time, x: hit.x, y: hit.y, s: hit.s, earth, body,
+    longitude: Math.atan2(direction.y, direction.x),
+  };
+}
+
+function calculateApparentLongitude(planet, time) {
+  return calculateApparentPosition(planet, time).longitude;
+}
+
+/* =====================================================================
+ * 4. 순행·역행 판정 (겉보기 황경 기준, 모든 행성 공통)
+ * ===================================================================== */
+
+/* 각도 차이를 -180°~+180°로 정규화 */
+const wrapAngle = a => a - TAU * Math.round(a / TAU);
+
+/* +1 순행, -1 역행 */
+function calculateMotionDirection(previousPosition, currentPosition) {
+  return wrapAngle(currentPosition.longitude - previousPosition.longitude) >= 0 ? 1 : -1;
+}
+
+const PROBE = 0.005; // 일
+const directionAt = (planet, time) => calculateMotionDirection(
+  calculateApparentPosition(planet, time - PROBE),
+  calculateApparentPosition(planet, time + PROBE));
+
+/* t0과 t1 사이에서 운동 방향이 바뀌는 순간을 이분법으로 찾는다 */
+function findStation(planet, t0, t1) {
+  const before = directionAt(planet, t0);
+  for (let i = 0; i < 30; i++) {
+    const mid = (t0 + t1) / 2;
+    if (directionAt(planet, mid) === before) t0 = mid; else t1 = mid;
+  }
+  return (t0 + t1) / 2;
+}
+
+/* =====================================================================
+ * 5. 상태
+ * ===================================================================== */
+const now = new Date();
+const START_TIME = (Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - J2000_MS) / DAY_MS;
+
+/* 진행 속도 = 기준 속도(5일/초) × 배속 */
+const BASE_SPEED = 5;
+const RATE_STEPS = [0.1, 0.2, 0.5, 1, 2, 5, 10]; // 누를 때마다 현재 배속에 곱한다. 1은 1배로 되돌리기
+const RATE_MIN = 0.01, RATE_MAX = 1000;
+
+/* elapsed: 시작일부터 지난 일수. 정수 일 버튼이 오차 없이 더해지도록 따로 둔다. */
+const state = { planet: 'mars', elapsed: 0, playing: false, rate: 1, showTrail: true, showOrbits: true };
+const currentTime = () => START_TIME + state.elapsed;
+
+/* 궤적: 시간순 표본. 마지막 원소는 언제나 현재 겉보기 위치 객체 그 자체다. */
+const trajectory = { planet: null, committed: [], points: [] };
+const TRAIL_SEGMENTS = 150;
+
+function updateTrajectory(time) {
+  const planet = state.planet;
+  const { trailDays } = PLANETS[planet];
+  const step = trailDays / TRAIL_SEGMENTS;
+  const samples = trajectory.committed; // 고정된 시간 격자 위의 표본
+
+  const observe = t => Object.assign(calculateApparentPosition(planet, t), { motion: directionAt(planet, t) });
+  /* 두 표본 사이에서 순행·역행이 바뀌면 그 순간의 점을 끼워 색 경계를 정확히 맞춘다 */
+  const stationBetween = (a, b) => (a && a.motion !== b.motion
+    ? [Object.assign(calculateApparentPosition(planet, findStation(planet, a.time, b.time)), { motion: b.motion })]
+    : []);
+
+  const last = samples[samples.length - 1];
+  const reusable = trajectory.planet === planet && last && last.time <= time && time - last.time < trailDays;
+  if (!reusable) { samples.length = 0; trajectory.planet = planet; }
+
+  const firstIndex = samples.length
+    ? samples[samples.length - 1].index + 1
+    : Math.ceil((time - trailDays) / step);
+  for (let i = firstIndex; i * step <= time; i++) {
+    const sample = observe(i * step);
+    sample.index = i;
+    const prev = samples[samples.length - 1];
+    for (const st of stationBetween(prev, sample)) { st.index = i - 1; samples.push(st); }
+    samples.push(sample);
+  }
+  while (samples.length && samples[0].time < time - trailDays) samples.shift();
+
+  const current = observe(time);
+  trajectory.points = [...samples, ...stationBetween(samples[samples.length - 1], current), current];
+  return current;
+}
+
+/* 궤적을 겹치지 않는 호로 나눈다.
+   역행하면 같은 원둘레를 되짚으므로, 최신 구간부터 거슬러 가며
+   아직 그려지지 않은 원둘레만 남긴다. 한 지점에는 가장 최근 색 하나만 남는다. */
+function visibleArcs(points, time, trailDays) {
+  const arcs = [];
+  if (points.length < 2) return arcs;
+  const angles = [Math.atan2(points[0].y, points[0].x)];
+  for (let i = 1; i < points.length; i++) {
+    const a = Math.atan2(points[i].y, points[i].x);
+    angles.push(angles[i - 1] + wrapAngle(a - angles[i - 1]));
+  }
+  const onSphere = a => ({ x: SPHERE_RADIUS * Math.cos(a), y: SPHERE_RADIUS * Math.sin(a) });
+  const n = points.length - 1;
+  let lo = angles[n], hi = angles[n];
+  for (let i = n; i > 0; i--) {
+    const from = angles[i - 1], to = angles[i];
+    const segLo = Math.min(from, to), segHi = Math.max(from, to);
+    const base = {
+      motion: calculateMotionDirection(points[i - 1], points[i]),
+      opacity: Math.max(0, 1 - (time - (points[i].time + points[i - 1].time) / 2) / trailDays),
+    };
+    /* 경로가 연속이므로 이미 덮인 범위는 항상 하나의 구간 [lo, hi]다 */
+    const push = (a, b) => {
+      if (b - a < 1e-9) return;
+      const up = to > from;
+      const [s, e] = up ? [a, b] : [b, a];
+      arcs.push({ ...base, start: s, end: e,
+        p0: s === from ? points[i - 1] : onSphere(s),
+        p1: e === to ? points[i] : onSphere(e) });
+    };
+    if (segHi > hi) push(Math.max(segLo, hi), segHi);
+    if (segLo < lo) push(segLo, Math.min(segHi, lo));
+    lo = Math.min(lo, segLo); hi = Math.max(hi, segHi);
+    if (hi - lo >= TAU) break;
+  }
+  return arcs;
+}
+
+/* =====================================================================
+ * 6. 렌더링
+ * ===================================================================== */
+const $ = id => document.getElementById(id);
+const el = {};
+for (const id of ['scene', 'sphere', 'orbits', 'orbit-earth', 'orbit-planet', 'trail', 'sight', 'sun', 'earth',
+  'planet', 'apparent', 'label-earth', 'label-planet', 'label-apparent', 'date', 'play', 'step', 'reset',
+  'rates', 'rate-value', 'planet-select', 'show-trail', 'show-orbits', 'legend-pro', 'legend-retro']) el[id] = $(id);
+
+const VIEW = 1000;
+const SCALE = 480 / SPHERE_RADIUS;
+/* 천문 좌표(y 위쪽) → SVG 좌표(y 아래쪽). 화면 변환은 여기 한 곳에서만 한다. */
+const toScreen = p => ({ x: p.x * SCALE, y: -p.y * SCALE });
+const setAttrs = (node, attrs) => { for (const k in attrs) node.setAttribute(k, attrs[k]); };
+const COLORS = { 1: 'var(--prograde)', '-1': 'var(--retrograde)' };
+
+let unit = 1; // 화면 1px에 해당하는 SVG 단위
+
+function layout() {
+  const box = el.scene.getBoundingClientRect();
+  unit = VIEW / (Math.min(box.width, box.height) || VIEW);
+  const bodyScale = Math.min(Math.max(unit, 1), 1.8);
+  setAttrs(el.sphere, { r: SPHERE_RADIUS * SCALE, 'stroke-width': 1.5 * unit });
+  setAttrs(el['orbit-earth'], { r: orbitRadius(EARTH) * SCALE, 'stroke-width': 1.25 * unit });
+  setAttrs(el['orbit-planet'], { r: orbitRadius(PLANETS[state.planet]) * SCALE, 'stroke-width': 1.25 * unit });
+  el.sun.setAttribute('r', 11 * Math.min(bodyScale, 1.3));
+  el.earth.setAttribute('r', 6.5 * bodyScale);
+  setAttrs(el.planet, { r: PLANETS[state.planet].size * bodyScale, fill: PLANETS[state.planet].color });
+  setAttrs(el.apparent, { r: 6 * unit, 'stroke-width': 3 * unit });
+  el.sight.setAttribute('stroke-width', 1.5 * unit);
+  el.trail.setAttribute('stroke-width', 7 * unit);
+  for (const id of ['label-earth', 'label-planet', 'label-apparent'])
+    setAttrs(el[id], { 'font-size': 14 * unit, 'stroke-width': 4 * unit });
+  el['label-planet'].textContent = PLANETS[state.planet].name;
+}
+
+/* 이름표를 시선에 수직인 방향으로 비켜 놓는다 */
+function placeLabel(node, at, normal, gap) {
+  const halfW = node.textContent.length * 7 * unit, halfH = 8 * unit;
+  const d = gap + halfW * Math.abs(normal.x) + halfH * Math.abs(normal.y);
+  setAttrs(node, { x: at.x + normal.x * d, y: at.y + normal.y * d });
+}
+
+function renderTrail(time) {
+  const arcs = state.showTrail
+    ? visibleArcs(trajectory.points, time, PLANETS[state.planet].trailDays) : [];
+  const pool = el.trail;
+  while (pool.childElementCount < arcs.length)
+    pool.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'path'));
+  while (pool.childElementCount > arcs.length) pool.lastElementChild.remove();
+  const r = SPHERE_RADIUS * SCALE;
+  arcs.forEach((arc, i) => {
+    const a = toScreen(arc.p0), b = toScreen(arc.p1);
+    setAttrs(pool.children[i], {
+      d: `M${a.x} ${a.y}A${r} ${r} 0 0 ${arc.end > arc.start ? 0 : 1} ${b.x} ${b.y}`,
+      stroke: COLORS[arc.motion], 'stroke-opacity': arc.opacity,
+    });
+  });
+}
+
+const dateFormat = new Intl.DateTimeFormat('ko-KR', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' });
+
+function render() {
+  const time = currentTime();
+  const current = updateTrajectory(time);
+  const e = toScreen(current.earth), p = toScreen(current.body), q = toScreen(current);
+
+  setAttrs(el.earth, { cx: e.x, cy: e.y });
+  setAttrs(el.planet, { cx: p.x, cy: p.y });
+  el.sight.setAttribute('d', `M${e.x} ${e.y}L${p.x} ${p.y}L${q.x} ${q.y}`);
+  setAttrs(el.apparent, { cx: q.x, cy: q.y });
+  el.apparent.style.stroke = COLORS[current.motion];
+  renderTrail(time);
+  el.orbits.style.display = state.showOrbits ? '' : 'none';
+
+  const len = Math.hypot(q.x - e.x, q.y - e.y);
+  let normal = { x: -(q.y - e.y) / len, y: (q.x - e.x) / len };
+  if (normal.x * e.x + normal.y * e.y < 0) normal = { x: -normal.x, y: -normal.y }; // 지구 이름표는 태양 반대쪽
+  const opposite = { x: -normal.x, y: -normal.y };
+  const bodyR = Number(el.earth.getAttribute('r'));
+  placeLabel(el['label-earth'], e, normal, bodyR + 3 * unit);
+  placeLabel(el['label-planet'], p, opposite, Number(el.planet.getAttribute('r')) + 3 * unit);
+  const halfW = 38 * unit, halfH = 8 * unit, qr = Math.hypot(q.x, q.y);
+  const inward = (halfW * Math.abs(q.x) + halfH * Math.abs(q.y)) / qr + 14 * unit;
+  const inner = { x: q.x * (1 - inward / qr), y: q.y * (1 - inward / qr) };
+  const centerward = normal.x * inner.x + normal.y * inner.y < 0 ? normal : opposite; // 궤적에서 먼 쪽
+  placeLabel(el['label-apparent'], inner, centerward, 6 * unit);
+
+  el.date.textContent = dateFormat.format(new Date(J2000_MS + Math.floor(time + 0.5 + 1e-9) * DAY_MS - DAY_MS / 2));
+  el['legend-pro'].classList.toggle('now', current.motion > 0);
+  el['legend-retro'].classList.toggle('now', current.motion < 0);
+}
+
+/* =====================================================================
+ * 7. 시간 진행: 프레임 수가 아니라 실제 경과 시간으로 계산
+ * ===================================================================== */
+let lastReal = 0;
+let frame = 0;
+
+function advanceClock() {
+  const real = performance.now();
+  if (state.playing) state.elapsed += (real - lastReal) / 1000 * BASE_SPEED * state.rate;
+  lastReal = real;
+}
+
+function tick() {
+  if (!state.playing) return;
+  advanceClock();
+  render();
+  frame = requestAnimationFrame(tick);
+}
+
+function setPlaying(on) {
+  advanceClock();           // 바뀌기 직전까지의 시간을 반영
+  state.playing = on;
+  el.play.textContent = on ? '일시정지' : '재생';
+  cancelAnimationFrame(frame);
+  render();
+  if (on) frame = requestAnimationFrame(tick);
+}
+
+/* 탭이 가려져 있는 동안에는 시간을 멈춘다 */
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) advanceClock(); else lastReal = performance.now();
+});
+
+/* =====================================================================
+ * 8. 조작
+ * ===================================================================== */
+/* 0.1 × 10 같은 곱셈에서 생기는 부동소수점 찌꺼기를 없앤다 */
+const nextRate = step => (step === 1 ? 1 : Number((state.rate * step).toPrecision(12)));
+const rateFormat = new Intl.NumberFormat('ko-KR', { maximumSignificantDigits: 4 });
+
+function setRate(rate) {
+  advanceClock();           // 바뀌기 직전까지는 이전 배속으로 계산
+  state.rate = rate;
+  el['rate-value'].textContent = `${rateFormat.format(rate)}배`;
+  for (const button of el.rates.children) {
+    const next = nextRate(Number(button.value));
+    button.disabled = next < RATE_MIN || next > RATE_MAX;
+  }
+}
+
+for (const step of RATE_STEPS) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.value = step;
+  button.textContent = step === 1 ? '1배' : `×${step}`;
+  button.setAttribute('aria-label', step === 1 ? '1배로 되돌리기' : `현재 배속에 ${step} 곱하기`);
+  if (step === 1) button.className = 'base';
+  button.addEventListener('click', () => setRate(nextRate(step)));
+  el.rates.append(button);
+}
+setRate(state.rate);
+
+el.play.addEventListener('click', () => setPlaying(!state.playing));
+el.step.addEventListener('click', () => { advanceClock(); state.elapsed += 1; render(); });
+el.reset.addEventListener('click', () => {
+  setPlaying(false);
+  setRate(1);
+  state.elapsed = 0;
+  trajectory.planet = null;
+  render();
+});
+el['planet-select'].addEventListener('change', () => {
+  advanceClock();
+  state.planet = el['planet-select'].value;
+  layout(); render();
+});
+el['show-trail'].addEventListener('change', () => { state.showTrail = el['show-trail'].checked; render(); });
+el['show-orbits'].addEventListener('change', () => { state.showOrbits = el['show-orbits'].checked; render(); });
+
+for (const [key, { name }] of Object.entries(PLANETS)) el['planet-select'].add(new Option(name, key));
+
+/* 새로고침 때 브라우저가 되살린 입력값을 기본값으로 맞춘다 */
+el['planet-select'].value = state.planet;
+el['show-trail'].checked = el['show-orbits'].checked = true;
+
+new ResizeObserver(() => { layout(); render(); }).observe(el.scene);
+layout();
+render();
+
+/* 콘솔 점검용 */
+window.ORBITAL = Object.freeze({
+  state, trajectory, PLANETS, SPHERE_RADIUS, SCALE, orbitRadius, semiMajorAxis, visibleArcs, render, currentTime,
+  calculateEarthPosition, calculatePlanetPosition, calculateSightLine, calculateCelestialSphereIntersection,
+  calculateApparentPosition, calculateApparentLongitude, calculateMotionDirection, updateTrajectory, findStation, directionAt,
+});
+})();
+</script>
+</body>
+</html>
